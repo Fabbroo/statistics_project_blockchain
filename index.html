@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blockchain Simulator — Proof of Work in the browser</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛓</text></svg>">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">⛓</span>
+    <div><h1>Blockchain Simulator</h1><p class="sub">Transactions · hash-linked blocks · Proof of Work · a network of browser tabs</p></div>
+  </div>
+  <div class="me">
+    <div><span class="lbl">You are</span><b id="hName">…</b></div>
+    <div><span class="lbl">Balance</span><b id="hBal">0</b></div>
+    <div><span class="lbl">Blocks</span><b id="hHeight">0</b></div>
+    <div><span class="lbl">Other nodes</span><b id="hPeers">0</b></div>
+  </div>
+</header>
+
+<nav id="tabs">
+  <button data-tab="network" class="active"><span class="n">1</span>Network</button>
+  <button data-tab="mining"><span class="n">2</span>Mining (Proof of Work)</button>
+  <button data-tab="wallet"><span class="n">3</span>Wallet &amp; transactions</button>
+  <button data-tab="chain"><span class="n">4</span>Blockchain</button>
+  <button data-tab="hash"><span class="n">5</span>Simplified vs real</button>
+  <button data-tab="data"><span class="n">6</span>Data collection</button>
+</nav>
+
+<div class="layout">
+<main>
+<!-- ============================================================ 1 NETWORK -->
+<section id="tab-network" class="tab active">
+  <div class="explain">
+    <div class="stepno">Step 1 of 6</div>
+    <h2>A blockchain has no central server</h2>
+    <p>Every browser tab that opens this page is a <b>node</b>: it has its own wallet and its own copy of the blockchain.
+      The tabs talk to each other directly, like a small peer-to-peer network. When a node creates a transaction or mines
+      a block, it sends it to everybody, and every node checks it on its own.</p>
+    <div class="try"><b>Try it:</b> open 2 or 3 nodes with the button, then put the tabs side by side.
+      <button id="openTab" class="primary">＋ Open another node (new tab)</button></div>
+  </div>
+
+  <details class="how" open>
+    <summary>⚙ How it works</summary>
+    <ol>
+      <li><b>Joining.</b> When the page opens, the node creates its key pair and announces itself with a <code>hello</code>
+        message on a <code>BroadcastChannel</code>, a browser API that delivers a message to all the other tabs of the same site.</li>
+      <li><b>Staying in touch.</b> Every 2 seconds each node repeats <code>hello</code> with its name, address and number of blocks.
+        When a tab is closed it sends <code>bye</code> and disappears from the others.
+        A tab in the background is <i>not</i> removed: browsers slow down its timers (even to one message per minute), so it is
+        shown as “💤 background tab” and is forgotten only after 10 minutes of complete silence.</li>
+      <li><b>Getting the chain.</b> A new node sends <code>getChain</code>; the others reply with their whole chain.
+        The newcomer re-checks <i>every</i> block before using it: nobody is trusted.</li>
+      <li><b>Spreading news.</b> New transactions travel as <code>tx</code> messages, new blocks as <code>block</code> messages
+        (the coloured dots in the picture).</li>
+      <li><b>Agreeing.</b> If two nodes have different chains, each one keeps the <b>valid chain with the most work</b>
+        (in practice the longest one). This is how all copies end up identical without any boss.</li>
+    </ol>
+    <table class="tbl msgs"><thead><tr><th>Message</th><th>Sent when</th><th>Contains</th></tr></thead><tbody>
+      <tr><td><code>hello</code></td><td>joining, then every 2 s</td><td>name, address, chain length</td></tr>
+      <tr><td><code>bye</code></td><td>the tab is closed</td><td>—</td></tr>
+      <tr><td><code>getChain</code> / <code>chain</code></td><td>a node is behind</td><td>the full list of blocks</td></tr>
+      <tr><td><code>tx</code></td><td>someone pays</td><td>a signed transaction</td></tr>
+      <tr><td><code>block</code></td><td>someone mines a block</td><td>the new block</td></tr>
+    </tbody></table>
+  </details>
+
+  <div class="card">
+    <h3>The network right now</h3>
+    <div id="netGraph" class="netgraph"></div>
+    <div class="legend small"><span><i class="dot-tx"></i> transaction travelling</span><span><i class="dot-blk"></i> block travelling</span><span><i class="ring"></i> you</span><span>pulsing ring = mining</span></div>
+  </div>
+  <div class="card">
+    <h3>Nodes</h3>
+    <table class="tbl"><thead><tr><th>Node</th><th>Address (from its public key)</th><th>Blocks in its chain</th><th>Status</th><th>Balance</th></tr></thead>
+      <tbody id="peerTbl"></tbody></table>
+  </div>
+  <div class="next"><span class="muted">Everybody starts with 0 coins. Next you will earn some.</span>
+    <button class="primary" data-goto="mining">Next: 2 · Mining →</button></div>
+</section>
+
+<!-- ============================================================ 2 MINING -->
+<section id="tab-mining" class="tab">
+  <div class="explain">
+    <div class="stepno">Step 2 of 6</div>
+    <h2>Mining = searching for a number (the nonce)</h2>
+    <p>A miner packs the waiting transactions into a new block. The block is accepted only if
+      <b>SHA-256(block + nonce)</b> starts with a given number of <b>zero bits</b> (the <i>difficulty</i>).
+      There is no shortcut: the only way is to try nonce = 0, 1, 2, … until a hash happens to start with enough zeros.
+      This is the <b>Proof of Work</b>. The winner earns <b>50 new coins</b> plus the fees: that is where coins come from.</p>
+    <div class="try"><b>Try it:</b> press <i>Mine one block</i> and watch the nonce counter. When the block is found you get 50 coins.
+      Then raise the difficulty by 2 bits: the expected number of attempts becomes 4× larger.</div>
+  </div>
+
+  <details class="how" open>
+    <summary>⚙ How it works</summary>
+    <ol>
+      <li><b>Prepare the block.</b> Block number, hash of the previous block, time, difficulty, your address and the
+        <b>Merkle root</b> (one hash that summarises all the transactions). The first transaction is the <i>reward</i>: 50 coins + fees to you.</li>
+      <li><b>Guess.</b> Compute <code>hash = SHA-256(block + nonce)</code> starting from nonce = 0.</li>
+      <li><b>Check.</b> Count the zero bits at the start of the hash. If they are at least <i>d</i>, the block is found.
+        Otherwise nonce + 1 and back to step 2.</li>
+      <li><b>Luck.</b> Every attempt succeeds with probability 1 / 2<sup>d</sup>, independently of the previous ones.
+        Each extra bit of difficulty doubles the average number of attempts.</li>
+      <li><b>Announce.</b> The found block is sent to all nodes. They check it with <b>a single hash</b> (plus the transactions):
+        finding is hard, checking is easy.</li>
+      <li><b>Race.</b> If another node finds a block first, you take it, throw away your attempt and start again on top of the new block.</li>
+    </ol>
+    <p class="small muted">The search runs in a Web Worker (<code>js/miner.worker.js</code>), a background thread, so the page does not freeze.
+      The speed limit lets you watch the process; “maximum” uses the full CPU.</p>
+  </details>
+
+  <div class="card">
+    <div class="controls">
+      <label>Difficulty (whole network)
+        <select id="diff">
+          <option value="14">14 zero bits — very easy</option><option value="16">16 zero bits — easy</option>
+          <option value="18">18 zero bits — medium</option><option value="20">20 zero bits — hard</option>
+          <option value="22">22 zero bits — very hard</option></select></label>
+      <label>Speed of this node (hash power)
+        <select id="throttle">
+          <option value="20000">slow · 20,000 hashes/s</option><option value="100000">normal · 100,000 hashes/s</option>
+          <option value="500000">fast · 500,000 hashes/s</option><option value="0">maximum (as fast as the CPU can)</option></select></label>
+      <div class="btns">
+        <button id="mineOne" class="primary">⛏ Mine one block</button>
+        <span class="split"><button id="mineN">⛏ Mine</button><select id="mineNCount"><option>10</option><option selected>50</option><option>100</option><option>500</option></select><span class="small muted">blocks</span></span>
+        <button id="mineAuto">⟳ Mine continuously</button>
+        <button id="mineStop" disabled>■ Stop</button>
+      </div>
+    </div>
+    <p class="small muted" id="diffInfo"></p>
+    <p class="small muted">Every search is recorded (attempts, time, who won) and can be exported in step 6.</p>
+  </div>
+  <div class="card mining-live">
+    <h3 id="mStatus">Not mining</h3>
+    <div class="grid2">
+      <div>
+        <h4>The block being built</h4>
+        <table class="tbl hdr"><tbody id="mHeader"></tbody></table>
+      </div>
+      <div>
+        <h4>The search</h4>
+        <div class="nonce-box"><span class="lbl">nonce tried</span><span id="mNonce" class="nonce">—</span></div>
+        <div class="hash-line"><span class="lbl">its hash</span><code id="mHash" class="hashbig">—</code></div>
+        <div class="hash-line"><span class="lbl">needed</span><code id="mTarget" class="hashbig"></code></div>
+        <div class="bar"><div id="mBar"></div></div>
+        <p class="small muted" id="mStats"></p>
+      </div>
+    </div>
+  </div>
+  <div class="card" id="foundCard" hidden>
+    <h3>✓ Last block you found</h3>
+    <div id="foundInfo"></div>
+  </div>
+  <div class="next"><span class="muted">Now that you have coins, you can pay another node.</span>
+    <button class="primary" data-goto="wallet">Next: 3 · Wallet &amp; transactions →</button></div>
+</section>
+
+<!-- ============================================================ 3 WALLET -->
+<section id="tab-wallet" class="tab">
+  <div class="explain">
+    <div class="stepno">Step 3 of 6</div>
+    <h2>Coins move with signed transactions</h2>
+    <p>Your wallet is a key pair created by the browser. To pay someone you <b>sign</b> a transaction with your
+      <b>private key</b>: anybody can check the signature with your public key, nobody can forge it.
+      A new transaction first waits in the <b>mempool</b>; it becomes final only when a miner puts it into a block.</p>
+    <div class="try"><b>Try it:</b> choose another node, send it some coins, then press <i>Mine a block to confirm it</i>
+      and watch both balances change in every tab.</div>
+  </div>
+
+  <details class="how" open>
+    <summary>⚙ How it works</summary>
+    <ol>
+      <li><b>Keys.</b> <code>crypto.subtle.generateKey</code> creates an ECDSA P-256 key pair. The private key never leaves this tab.</li>
+      <li><b>Address.</b> Your address is the first 40 hex digits of SHA-256(public key).</li>
+      <li><b>Transaction.</b> <code>{from, to, amount, fee, nonce, time}</code>. Here <i>nonce</i> counts your transactions (0, 1, 2…),
+        so an old signed payment cannot be sent twice.</li>
+      <li><b>Signature.</b> ECDSA(private key, transaction data). The transaction travels together with your public key.</li>
+      <li><b>Checks by every node:</b> the signature is valid, the public key belongs to the <i>from</i> address,
+        the sender has at least amount + fee, the nonce is the next one.</li>
+      <li><b>Confirmation.</b> Valid transactions wait in the mempool. A miner puts up to 20 of them in a block and keeps the fees.
+        Only then the balances change.</li>
+    </ol>
+  </details>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>Your wallet</h3>
+      <div class="bigbal"><span id="wBal">0</span> coins</div>
+      <dl class="kv">
+        <dt>Name</dt><dd id="wName"></dd>
+        <dt>Address</dt><dd><code id="wAddr" class="wrap"></code></dd>
+        <dt>Public key</dt><dd><code id="wPub" class="wrap small"></code></dd>
+        <dt>Private key</dt><dd class="muted">kept inside the browser, never sent</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h3>Send coins</h3>
+      <label>To <select id="txTo"></select></label>
+      <div class="row">
+        <label>Amount <input type="number" id="txAmt" value="10" min="1" step="1"></label>
+        <label>Fee for the miner <input type="number" id="txFee" value="1" min="0" step="1"></label>
+      </div>
+      <button id="txSend" class="primary">✍ Sign &amp; broadcast</button>
+      <p id="txMsg" class="small"></p>
+    </div>
+  </div>
+  <div class="card" id="txAnatomy" hidden>
+    <h3>Anatomy of the transaction you just signed</h3>
+    <div class="anatomy">
+      <div><div class="step-l">① Data</div><pre id="aData"></pre></div>
+      <div class="arrow">→</div>
+      <div><div class="step-l">② Signature (ECDSA with your private key)</div><pre id="aSig" class="wrap"></pre></div>
+      <div class="arrow">→</div>
+      <div><div class="step-l">③ Check with your public key</div><div id="aVer" class="verdict"></div></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h3>Mempool — waiting to be put in a block <span class="muted small" id="mpCount"></span></h3>
+      <table class="tbl"><thead><tr><th>From</th><th>To</th><th>Amount</th><th>Fee</th></tr></thead><tbody id="mpTbl"></tbody></table>
+      <div class="row"><button id="confirmBtn">⛏ Mine a block to confirm it</button><span class="small muted" id="confirmMsg"></span></div>
+    </div>
+    <div class="card">
+      <h3>Balances according to your copy of the chain</h3>
+      <table class="tbl"><thead><tr><th>Account</th><th>Balance</th><th>Transactions sent</th></tr></thead><tbody id="balTbl"></tbody></table>
+    </div>
+  </div>
+  <div class="next"><span class="muted">Once your payment is inside a block, look at how the blocks are chained.</span>
+    <button class="primary" data-goto="chain">Next: 4 · Blockchain →</button></div>
+</section>
+
+<!-- ============================================================ 4 CHAIN -->
+<section id="tab-chain" class="tab">
+  <div class="explain">
+    <div class="stepno">Step 4 of 6</div>
+    <h2>Blocks are chained by their hashes</h2>
+    <p>Every block stores the hash of the previous block (<b>prev</b>). Changing anything in an old block changes its hash,
+      so its Proof of Work is lost <i>and</i> the next block no longer points to it: the chain breaks from there on.</p>
+    <div class="try"><b>Try it:</b> click the block that contains your payment, change the amount and watch what turns red.
+      Then try <i>Redo the Proof of Work</i> and <i>Restore the honest chain</i>.
+      Finally, with another tab mining, try the real attack at the bottom of the page.</div>
+  </div>
+
+  <details class="how" open>
+    <summary>⚙ How it works</summary>
+    <div class="flow">
+      <span>transactions</span><i>→</i><span>Merkle root</span><i>→</i><span>block hash<br><small>(with nonce)</small></span><i>→</i><span>“prev” of the next block</span><i>→</i><span>next block hash</span><i>→</i><span>…</span>
+    </div>
+    <ol>
+      <li><b>Block hash</b> = SHA-256 of (number, prev hash, time, difficulty, Merkle root, miner, nonce).</li>
+      <li><b>Merkle root:</b> the transaction hashes are hashed in pairs, then the results in pairs again, until one hash is left.
+        Changing one transaction changes the root.</li>
+      <li><b>Every node checks every block:</b> ① <i>prev</i> equals the hash of the previous block, ② the transactions give the stored
+        Merkle root, ③ the hash has enough zero bits, ④ all signatures are valid (and nobody spends coins they don't have).</li>
+      <li><b>Tampering:</b> a new amount → new transaction hash → new Merkle root → new block hash. The old nonce no longer works (③ fails),
+        the next block's <i>prev</i> no longer matches (① fails), and the signature was made for the old amount (④ fails).</li>
+      <li><b>Cheating would need</b> redoing the Proof of Work of that block and of <i>all the following ones</i> faster than all the
+        honest nodes together, since everybody follows the longest valid chain. And the signature can't be redone without the owner's private key.</li>
+      <li><b>The real attack</b> (card at the bottom): your node goes back <i>z</i> blocks and secretly mines its own version, without the
+        payments, while the other tabs keep mining the public chain. If the private chain becomes <b>longer</b>, it is revealed and every
+        node switches to it: the <i>z</i> accepted blocks are rewritten. It starts <i>z</i> blocks behind; if it falls <i>K</i> blocks further behind, the attacker gives up.
+        The chance of success depends on the attacker's share <i>q</i> of the hash power, on <i>z</i> and on <i>K</i>.</li>
+    </ol>
+  </details>
+
+  <div id="chainStatus" class="status"></div>
+  <div class="strip-wrap"><div id="strip" class="strip"></div></div>
+  <div class="card" id="blockDetail"><p class="muted">Click a block above to inspect it.</p></div>
+  <div class="card attack" id="attackCard">
+    <h3>⚔ Try to rewrite accepted blocks for real</h3>
+    <p class="small">This is a real double-spend attempt on the network of tabs. <b>Before starting:</b> keep at least one other tab
+      <i>mining continuously</i> (step 2): that is the honest network. Give this tab more or less speed than the others to change
+      your share <i>q</i> of the hash power.</p>
+    <div class="row">
+      <label>Blocks to rewrite (confirmations <i>z</i>) <select id="atkZ"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>6</option></select></label>
+      <label>Give up after falling <i>K</i> more blocks behind <select id="atkK"><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
+      <label>Repeat <select id="atkN"><option value="1">once</option><option value="5">5 times</option><option value="10" selected>10 times</option><option value="20">20 times</option><option value="50">50 times</option></select></label>
+      <button id="atkStart" class="primary">⚔ Start attack</button>
+      <button id="atkStop" disabled>■ Stop</button>
+    </div>
+    <div id="atkLive" class="atk-live" hidden></div>
+    <div id="atkSummary" class="small"></div>
+    <div class="preview" id="atkPrev"></div>
+  </div>
+
+  <div class="next"><span class="muted">Next: how our simplified version compares with the real thing.</span>
+    <button class="primary" data-goto="hash">Next: 5 · Simplified vs real →</button></div>
+</section>
+
+<!-- ============================================================ 5 HASH -->
+<section id="tab-hash" class="tab">
+  <div class="explain">
+    <div class="stepno">Step 5 of 6</div>
+    <h2>Our simplified version vs the real thing</h2>
+    <p>The assignment asks to compare our simplified versions with the browser's <b>native</b> cryptography. Doing it
+      “for real” with Bitcoin's actual rules is impossible in a browser: a single block would take longer than the age
+      of the universe. So this step is a <b>guided path</b>: we measure what can be measured on small cases, and we compute
+      the rest with the formula of the Proof of Work.</p>
+    <div class="try"><b>Try it:</b> go through the 6 stages in order with <i>Next</i>; each one ends with what we conclude.</div>
+  </div>
+
+  <div class="stages" id="stageNav">
+    <button data-stage="1" class="active"><b>5.1</b> Same result?</button>
+    <button data-stage="2"><b>5.2</b> A real Bitcoin block</button>
+    <button data-stage="3"><b>5.3</b> Speed</button>
+    <button data-stage="4"><b>5.4</b> Time to mine a block</button>
+    <button data-stage="5"><b>5.5</b> Too simple = insecure</button>
+    <button data-stage="6"><b>5.6</b> Summary</button>
+  </div>
+
+  <!-- 5.1 -->
+  <div class="stage active" data-stage="1">
+    <div class="card">
+      <h3>5.1 · Do our SHA-256 and the native one give the same result?</h3>
+      <p class="small">Our miner uses <code>js/sha256.js</code> (written by us, ~100 lines). The browser has its own:
+        <code>crypto.subtle.digest('SHA-256', …)</code>. If ours had a single mistake, every block of the chain would be wrong.</p>
+      <div class="grid2 flat">
+        <div>
+          <h4>Any text</h4>
+          <textarea id="hIn" rows="2">Alice pays Bob 10 coins</textarea>
+          <dl class="kv">
+            <dt>Ours</dt><dd><code id="hOurs" class="wrap"></code></dd>
+            <dt>Native</dt><dd><code id="hNative" class="wrap"></code></dd>
+            <dt>Same?</dt><dd id="hMatch"></dd>
+          </dl>
+          <h4>Change one character…</h4>
+          <div id="avalanche" class="small"></div>
+        </div>
+        <div>
+          <h4>The last block of our chain</h4>
+          <button id="tipBtn">Re-hash the last block both ways</button>
+          <div id="tipOut" class="small"></div>
+          <h4>Blocks received from the network</h4>
+          <p id="nativeChecks" class="small"></p>
+        </div>
+      </div>
+      <p class="conclude">→ Our implementation gives exactly the same hashes as the browser's. The rest of the simulator can trust it.</p>
+    </div>
+  </div>
+
+  <!-- 5.2 -->
+  <div class="stage" data-stage="2">
+    <div class="card">
+      <h3>5.2 · The faithful version: Bitcoin's very first block (2009)</h3>
+      <p class="small">Our blocks are simplified: the header is JSON text hashed once. Bitcoin's header is exactly <b>80 bytes</b>
+        and is hashed <b>twice</b>: <code>SHA-256(SHA-256(header))</code>. Here is the real header of the Bitcoin genesis block,
+        mined by Satoshi Nakamoto on 3 January 2009:</p>
+      <div class="hdr80" id="hdr80"></div>
+      <button id="genBtn" class="primary">Compute SHA-256(SHA-256(header))</button>
+      <table class="tbl"><tbody id="genOut"></tbody></table>
+      <p class="conclude">→ With the faithful format our SHA-256 reproduces the real Bitcoin block hash, the same as the native API.
+        The 10 zeros at the start are the Proof of Work Satoshi had to find (difficulty 1 ≈ 2<sup>32</sup> attempts).</p>
+    </div>
+  </div>
+
+  <!-- 5.3 -->
+  <div class="stage" data-stage="3">
+    <div class="card">
+      <h3>5.3 · How many hashes per second?</h3>
+      <p class="small">We hash the same 50,000 short messages in four ways. The native code is compiled, but each call returns a
+        Promise (an answer that arrives “a moment later”), and in a loop of millions of attempts that overhead dominates.</p>
+      <button id="benchBtn" class="primary">Run the speed test</button>
+      <table class="tbl"><thead><tr><th>Implementation</th><th>Time</th><th>Hashes per second</th></tr></thead><tbody id="benchTbl"></tbody></table>
+      <p class="small" id="benchCheck"></p>
+      <p class="conclude">→ For mining, our synchronous version is the practical choice. These speeds are used in the next stage.</p>
+    </div>
+  </div>
+
+  <!-- 5.4 -->
+  <div class="stage" data-stage="4">
+    <div class="card">
+      <h3>5.4 · How long would one block take? (theoretical simulation)</h3>
+      <p class="small">With <i>d</i> zero bits each attempt succeeds with probability 1/2<sup>d</sup>, so on average a block needs
+        <b>2<sup>d</sup> attempts</b> and <b>time = 2<sup>d</sup> / (hashes per second)</b>. We can only <i>run</i> small difficulties;
+        for the large ones we use this formula.</p>
+      <div class="row">
+        <label>Difficulty <i>d</i> (zero bits) <input type="range" id="dSlider" min="8" max="80" value="18"></label>
+        <span class="pill big" id="dVal">18</span>
+        <span class="presets small">
+          <button data-d="18" class="small">our simulator (18)</button>
+          <button data-d="32" class="small">Bitcoin 2009 (32)</button>
+          <button data-d="79" class="small">Bitcoin today (79)</button>
+        </span>
+      </div>
+      <p class="small muted" id="dNote"></p>
+      <table class="tbl timeTbl"><thead><tr><th>Who mines</th><th>Speed</th><th>Expected time for one block</th><th></th></tr></thead><tbody id="timeTbl"></tbody></table>
+      <p class="small muted">Bitcoin today: difficulty ≈ 148 T (≈ 2<sup>79</sup> hashes per block) and ≈ 1,000 EH/s (10<sup>21</sup> hashes/s) for the whole network, early November 2026 (pickaxe.io).
+        Speeds of this browser come from stage 5.3 (or a quick default measurement).</p>
+      <h4>Check the formula where we can</h4>
+      <p class="small">Mine 50 small blocks (d = 12, about 4,096 attempts each) with our SHA-256 and with the native one, and compare the measured averages with the formula.</p>
+      <button id="verifyBtn">Mine 50 + 50 small blocks</button>
+      <table class="tbl"><tbody id="verifyOut"></tbody></table>
+      <p class="conclude">→ The formula matches what we measure at small difficulties. Extrapolated to Bitcoin's real difficulty, one
+        browser would need billions of years; that is why the simulator uses about 18 bits, and why Bitcoin needs ~10<sup>21</sup> hashes/s
+        to find a block every ~10 minutes.</p>
+    </div>
+  </div>
+
+  <!-- 5.5 -->
+  <div class="stage" data-stage="5">
+    <div class="card">
+      <h3>5.5 · Why we cannot simplify the hash itself</h3>
+      <p class="small">We simplified the difficulty, not the hash function. What if we used a short, “simplified” hash?
+        Two different blocks with the same hash (a <b>collision</b>) would let someone swap a block without breaking the chain.
+        By the birthday paradox, a collision on an <i>n</i>-bit hash needs about 2<sup>n/2</sup> attempts.</p>
+      <button id="collBtn" class="primary">Find a collision on a 32-bit toy hash</button>
+      <div id="collOut" class="small"></div>
+      <table class="tbl"><thead><tr><th>Hash size</th><th>Attempts for a collision ≈ 2<sup>n/2</sup></th><th>This browser</th><th>Whole Bitcoin network</th></tr></thead><tbody id="collTbl"></tbody></table>
+      <p class="conclude">→ A 32-bit hash breaks in a fraction of a second. With SHA-256 this browser would need far longer than the age of the universe, and even all the Bitcoin miners in the world together about 10 billion years. So we keep the real SHA-256 and simplify only the difficulty.</p>
+    </div>
+  </div>
+
+  <!-- 5.6 -->
+  <div class="stage" data-stage="6">
+    <div class="card">
+      <h3>5.6 · Summary: simplified vs real</h3>
+      <table class="tbl sumTbl"><thead><tr><th></th><th>Our simulator</th><th>Real (native API / Bitcoin)</th><th>What we checked</th></tr></thead><tbody>
+        <tr><td>Hash function</td><td>SHA-256 written by us</td><td><code>crypto.subtle</code> SHA-256</td><td>identical results (5.1, 5.2)</td></tr>
+        <tr><td>How it is applied</td><td>once, on a JSON header</td><td>twice, on an 80-byte header</td><td>faithful version reproduces the 2009 block (5.2)</td></tr>
+        <tr><td>Speed in a mining loop</td><td>synchronous, fast</td><td>asynchronous, slower per call</td><td>measured (5.3)</td></tr>
+        <tr><td>Difficulty</td><td>14–22 bits, fixed</td><td>≈ 79 bits, adjusted every 2016 blocks</td><td>time per block computed (5.4)</td></tr>
+        <tr><td>Signatures</td><td colspan="2">native ECDSA in both cases (P-256 here, secp256k1 in Bitcoin): signature code is never written by hand</td><td>—</td></tr>
+        <tr><td>Hash size</td><td>256 bits (not simplified)</td><td>256 bits</td><td>a 32-bit hash breaks instantly (5.5)</td></tr>
+      </tbody></table>
+      <p class="conclude">→ The simulator keeps the parts that make a blockchain secure (real SHA-256, real signatures, hash links, Proof of Work)
+        and shrinks only the amount of work, so that a block takes seconds instead of geological eras.</p>
+    </div>
+  </div>
+
+  <div class="next stage-next">
+    <button id="stPrev">← Previous</button>
+    <span class="muted" id="stLbl">Stage 1 of 6</span>
+    <button id="stNext" class="primary">Next →</button>
+  </div>
+</section>
+<!-- ============================================================ 6 DATA -->
+<section id="tab-data" class="tab">
+  <div class="explain">
+    <div class="stepno">Step 6 of 6</div>
+    <h2>Export the data of your session</h2>
+    <p>Everything you did in steps 1–5 has been recorded by this tab: every mining search, every block, every transaction,
+      every attempt to change or rewrite blocks, every measurement. Here you can <b>export it as CSV</b> and study it
+      statistically: compare the observed waiting times with the probabilistic models, and how the success of rewriting
+      accepted blocks depends on the assumptions (attacker share <i>q</i>, confirmations <i>z</i>, give-up limit <i>K</i>).</p>
+    <div class="try"><b>Try it:</b> for good data, in step 2 press <i>Mine 50 blocks</i> at two or three difficulties, and in step 4 run the
+      attack 10 times with different <i>z</i> or speeds. Then come back here and export.</div>
+  </div>
+
+  <details class="how" open>
+    <summary>⚙ How it works</summary>
+    <ol>
+      <li><b>Recorded live.</b> The data come from the simulation itself, with real SHA-256 Proof of Work: nothing is generated from the models.</li>
+      <li><b>Per tab.</b> Each tab records what <i>it</i> did and saw. Export from the tab you used for mining or attacking (or from each tab and merge).</li>
+      <li><b>Kept until reload.</b> The data live in the page's memory: reloading the tab or pressing <i>Clear</i> deletes them, so export first.</li>
+      <li><b>One file per data set</b>, one row per observation. The meaning of every column is in the dictionary at the bottom.</li>
+    </ol>
+  </details>
+
+  <div class="card">
+    <table class="tbl datasets"><thead><tr><th>Data set</th><th>From step</th><th>One row per…</th><th>Useful for</th><th>Rows</th><th></th></tr></thead>
+      <tbody id="dsTbl"></tbody></table>
+    <div class="row"><button id="exportAll" class="primary">⬇ Export all (one CSV per data set)</button><button id="clearAll">Clear all data of this tab</button></div>
+  </div>
+  <div class="card"><h3>Preview <select id="dsSel"></select></h3><div class="preview" id="dsPrev"></div></div>
+
+  <details class="card dict">
+    <summary><b>Column dictionary</b> <span class="muted small">(click to open)</span></summary>
+    <div id="dictBody"></div>
+  </details>
+
+  <div class="next"><span class="ok-t">✓ You have seen the whole cycle: network → mining → transactions → chain → comparison → data.</span>
+    <button data-goto="network">Back to 1 · Network</button></div>
+</section>
+</main>
+
+<aside class="feed">
+  <h3>What's happening</h3>
+  <div id="log"></div>
+</aside>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
